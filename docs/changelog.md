@@ -8,6 +8,18 @@ Dates are UTC.
 
 ---
 
+## 2026-12-14
+
+**API**
+- **`Idempotency-Key` on every create.** Send the same key when you repeat a `POST` after a timeout and Ultra returns the first answer (`Idempotent-Replayed: true`) instead of creating a second booking, trip or client. New error codes `idempotency_request_in_progress` and `idempotency_outcome_unknown` (`409`) and `idempotency_key_reused` (`422`). See [errors § repeating a create safely](./errors.md#repeating-a-create-safely-idempotency-key).
+
+**SDK, CLI, MCP**
+- `@ultra-network/sdk-ts` 0.4.0: `{ idempotencyKey }` on every create method.
+- `@ultra-network/cli` 0.3.0: `--idempotency-key` on every create command.
+- `@ultra-network/mcp` 0.3.0: `idempotency_key` on every create tool; a replayed answer is marked `replayed: true`.
+
+---
+
 ## 2026-11-05
 
 **API**

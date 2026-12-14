@@ -32,6 +32,9 @@ Every error response from `/api/v1/*` follows the same envelope. You can rely on
 | `403` | Valid key, but lacks scope or owner hasn't signed required agreement | `forbidden` |
 | `404` | Resource doesn't exist OR isn't visible to this key (we don't tell you which) | `not_found` |
 | `409` | Concurrent write conflict, optimistic concurrency exhausted (3 retries) | `conflict` |
+| `409` | A create sent with this `Idempotency-Key` is still running | `idempotency_request_in_progress` |
+| `409` | A create sent with this `Idempotency-Key` was cut off before it finished | `idempotency_outcome_unknown` |
+| `422` | This `Idempotency-Key` was already used for a different request | `idempotency_key_reused` |
 | `429` | Rate limit exceeded | `rate_limited` |
 | `500` | Server bug. File an issue with the `request_id`. | `internal_error` |
 | `503` | Adapter dispatch failed — supplier API rejected the call | `upstream_unavailable` |
@@ -155,3 +158,17 @@ The `request_id` lets us find the exact request in our logs.
 - [Authentication](./authentication.md)
 - [Pagination](./pagination.md)
 - [API reference](./api-reference.md)
+
+## Repeating a create safely (`Idempotency-Key`)
+
+Every `POST` that creates something (a trip, a trip item, a booking, a client, a team request…) accepts an `Idempotency-Key` header. If a create times out or the connection drops, send the same request again with the same key: Ultra answers with the first response, status and body, instead of creating a second one, and marks it with `Idempotent-Replayed: true`.
+
+- Use a new key for each new action, such as a UUID. Keys may be up to 255 visible ASCII characters and are remembered for 24 hours, per API key and per organization.
+- The first answer is kept whatever it was, errors included, so a repeat cannot create the record twice after a failure that happened once it was saved.
+- An error that says nothing was done (a `500` or `503`) carries `"retry_safe": true` in `details`. A repeat of that request with the same key runs again. A `409 conflict` also runs again.
+- `409 idempotency_request_in_progress` — the first request is still running. Wait the `Retry-After` seconds, then repeat with the same key.
+- `409 idempotency_outcome_unknown` — the first request was cut off and Ultra cannot tell whether it finished. Check what exists (for a booking, `listBookings` with the `trip_id`) before trying again with a new key.
+- `422 idempotency_key_reused` — the key was sent with a different method, path, query or body. Use a new key.
+- Any other error without `retry_safe` (a `403` because a contract is missing, a `400` for a wrong field) is the answer for that key and comes back to every repeat. Fix the cause, then send the request with a new key.
+
+The SDK takes `{ idempotencyKey }` on every create method, the CLI `--idempotency-key`, and every MCP tool that creates something `idempotency_key`.
